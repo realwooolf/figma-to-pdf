@@ -1,4 +1,4 @@
-# figma-to-pdf
+# figma-to-pdf skill
 
 **English** | [中文](#中文)
 
