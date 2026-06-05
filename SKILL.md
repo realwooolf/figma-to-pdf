@@ -124,7 +124,7 @@ for quality in [92, 85, 75]:
 ### A-6. 执行
 
 1. 读取所有 JPG/PNG，按文件名数字排序
-2. 按选定 quality 压缩，用 img2pdf 打包，DPI=192，直接写入目标路径
+2. 按选定 quality 压缩，动态计算每张图 DPI 嵌入元数据，用 img2pdf 打包，直接写入目标路径
 3. 报告最终大小，用 `open` 命令打开文件，完成确认
 
 ---
@@ -286,7 +286,7 @@ node_ids 格式：冒号编码为 `%3A`，逗号**不编码**，例如 `5%3A544,
 
 ### B-7. 压缩打包与收尾
 
-1. 同模式 A 的压缩逻辑，**DPI 必须设为 192**，直接写入目标路径
+1. 同模式 A 的压缩逻辑，**动态计算每张图的 DPI**，直接写入目标路径
 2. 报告最终文件大小，用 `open` 命令打开 PDF，完成确认
 3. 清理 `/tmp/figma_export_<timestamp>/` 临时目录
 
@@ -306,6 +306,8 @@ pip3 install --break-system-packages Pillow img2pdf -q
 import img2pdf, os, re, time, glob
 from PIL import Image
 
+TARGET_WIDTH_INCHES = 10  # 所有页面统一宽度：10 英寸（254mm），适合屏幕阅读
+
 def compress_and_pack(img_paths, dst, jpeg_quality=85):
     tmp_dir = f"/tmp/portfolio_compress_{int(time.time())}"
     os.makedirs(tmp_dir, exist_ok=True)
@@ -315,13 +317,16 @@ def compress_and_pack(img_paths, dst, jpeg_quality=85):
         img = Image.open(src)
         if img.mode != "RGB":
             img = img.convert("RGB")
+        # 根据每张图的实际宽度动态计算 DPI，使所有页面宽度一致
+        effective_dpi = img.width / TARGET_WIDTH_INCHES
         out = os.path.join(tmp_dir, f"{i+1:02d}.jpg")
-        img.save(out, "JPEG", quality=jpeg_quality, optimize=True)
+        img.save(out, "JPEG", quality=jpeg_quality, optimize=True, dpi=(effective_dpi, effective_dpi))
         img.close()
         compressed.append(out)
 
+    # 不传 dpi 参数，img2pdf 自动读取每张图嵌入的 DPI
     with open(dst, "wb") as f:
-        f.write(img2pdf.convert(compressed, dpi=192))
+        f.write(img2pdf.convert(compressed))
 
     for f in compressed:
         os.remove(f)
@@ -351,7 +356,7 @@ def compress_and_pack(img_paths, dst, jpeg_quality=85):
 ### 关键原则
 
 - **必须用 `img2pdf`**：零转码嵌入，不产生渐变波浪纹
-- **DPI 必须设 192**：默认 72 DPI 会导致 PDF 里页面显示过大，Preview 缩小后模糊
+- **DPI 动态计算**：根据每张图的实际像素宽度计算 effective_dpi，嵌入 JPEG 元数据，img2pdf 自动读取——所有页面统一 10 英寸宽，高度按各自比例自动适配，不传全局 dpi 参数
 - **不用 PyMuPDF / fitz**：会重新编码导致色带
 - **不用 Ghostscript**：破坏复杂布局
 - 缩放必须用 `Image.LANCZOS`
